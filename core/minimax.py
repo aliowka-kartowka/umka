@@ -1,13 +1,11 @@
-from utils import show_board
-
 
 class MiniMax:
-    def __init__(self, evaluator):
-        self.evaluator = evaluator
+    def __init__(self, umka):
+        self.umka = umka
 
     def min_play(self, board, depth, alpha, beta):
         if board.is_game_over() or depth <= 0:
-            return self.evaluator.get_score(board)
+            return self.umka.evaluate(board)
 
         value = float('inf')
         for move in board.legal_moves:
@@ -21,7 +19,7 @@ class MiniMax:
 
     def max_play(self, board, depth, alpha, beta):
         if board.is_game_over() or depth <= 0:
-            return self.evaluator.get_score(board)
+            return self.umka.evaluate(board)
 
         value = float('-inf')
         for move in board.legal_moves:
