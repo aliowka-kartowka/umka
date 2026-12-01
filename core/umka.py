@@ -1,6 +1,7 @@
 import datetime
 import os
 import shutil
+import sys
 
 import torch
 
@@ -40,13 +41,14 @@ class Umka:
         if os.path.exists(self.path):
             if self.training_enabled:
                 self.__backup_model()
-            print("=> loading checkpoint", self.path)
+            # stderr, so engine.py's protocol output on stdout stays clean
+            print("=> loading checkpoint", self.path, file=sys.stderr)
             checkpoint = torch.load(self.path, map_location="cpu")
             self.model.load_state_dict(checkpoint['state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer'])
         elif not self.training_enabled:
             print("WARNING: no checkpoint at %s, playing with untrained "
-                  "weights" % self.path)
+                  "weights" % self.path, file=sys.stderr)
 
         if self.training_enabled:
             self.model.train()
