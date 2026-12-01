@@ -7,6 +7,8 @@ from settings import PROJECT_ROOT_DIR
 
 PGN_PATH = os.path.join(PROJECT_ROOT_DIR, "data", "pgn", "games.pgn")
 LABELS_PATH = os.path.join(PROJECT_ROOT_DIR, "data", "pgn", "labels.csv")
+LICHESS_EVALS_PATH = os.path.join(PROJECT_ROOT_DIR, "data", "lichess",
+                                  "evals.csv")
 
 pieces_ascii = "KQRBNPkqrbnp"
 pieces_unicode = "♚♛♜♝♞♟♔♕♖♗♘♙"
@@ -97,3 +99,45 @@ def annotated_sample_generator():
                 yield sample_game(game, game_labels[event].split())
             except ValueError:
                 continue
+
+
+def fen_sample(fen, cp):
+    """One Lichess evaluation ("fen,cp" from data/fetch_lichess_evals.py) as
+    (board_indices, label), seen from the side to move exactly like
+    sample_game(). Parses the FEN directly, which is much faster than
+    building a chess.Board for millions of positions."""
+    placement, turn = fen.split(" ", 2)[:2]
+    white_to_move = turn == "w"
+    indices = []
+    for rank_from_top, row in enumerate(placement.split("/")):
+        rank = 7 - rank_from_top
+        file = 0
+        for c in row:
+            if c.isdigit():
+                file += int(c)
+                continue
+            square = rank * 8 + file
+            if not white_to_move:
+                # Mirror vertically and swap colors, as chess.Board.mirror().
+                square ^= 56
+                c = c.swapcase()
+            indices.append(square * 12 + PIECE_INDEX[c])
+            file += 1
+    label = cp / 1000
+    return indices, label if white_to_move else -label
+
+
+def lichess_eval_samples(path=LICHESS_EVALS_PATH):
+    """Yield (board_indices, label) for every line of a Lichess evaluations
+    CSV written by data/fetch_lichess_evals.py. Positions that cannot
+    occur in a game (made in the board editor: more than 32 pieces, or not
+    exactly one king per side) are skipped."""
+    with open(path) as f:
+        for line in f:
+            fen, cp = line.rsplit(",", 1)
+            placement = fen.split(" ", 1)[0]
+            if placement.count("K") != 1 or placement.count("k") != 1:
+                continue
+            indices, label = fen_sample(fen, int(cp))
+            if len(indices) <= 32:
+                yield indices, label

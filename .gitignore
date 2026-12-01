@@ -163,3 +163,7 @@ core/models/*_bk_*
 venv/
 
 train.log
+
+# Downloaded training data (rebuild with data/fetch_lichess_evals.py)
+data/lichess/
+data/fetch.log
