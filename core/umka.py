@@ -5,9 +5,9 @@ import sys
 
 import torch
 
-from core.nn import UmkaNeuralNet, INPUT_SIZE, HIDDEN_SIZE, OUTPUT_SIZE, \
-    LEARNING_RATE, TrainingDisabledOnModel, TrainingEnabledOnModel
-from core.utils import board_tensor
+from core.nn import UmkaNeuralNet, LEARNING_RATE, TrainingDisabledOnModel, \
+    TrainingEnabledOnModel
+from core.utils import board_tensor, side_to_move_board
 
 
 class Umka:
@@ -19,7 +19,7 @@ class Umka:
         """
         self.path = path
         self.training_enabled = training_enabled
-        self.model = UmkaNeuralNet(INPUT_SIZE, HIDDEN_SIZE, OUTPUT_SIZE)
+        self.model = UmkaNeuralNet()
         self.optimizer = torch.optim.SGD(
             self.model.parameters(),
             lr=LEARNING_RATE,
@@ -44,12 +44,15 @@ class Umka:
             # stderr, so engine.py's protocol output on stdout stays clean
             print("=> loading checkpoint", self.path, file=sys.stderr)
             checkpoint = torch.load(self.path, map_location="cpu")
-            inputs = checkpoint['state_dict']['layer1.weight'].shape[1]
-            if inputs != INPUT_SIZE:
+            expected = {k: tuple(v.shape)
+                        for k, v in self.model.state_dict().items()}
+            found = {k: tuple(v.shape)
+                     for k, v in checkpoint['state_dict'].items()}
+            if found != expected:
                 raise RuntimeError(
-                    "%s was trained with %d inputs per board, but the "
-                    "current encoding has %d. Retrain it with "
-                    "train_umka.py." % (self.path, inputs, INPUT_SIZE))
+                    "%s was trained for a different network or board "
+                    "encoding than the current code. Retrain it with "
+                    "train_umka.py." % self.path)
             self.model.load_state_dict(checkpoint['state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer'])
         elif not self.training_enabled:
@@ -100,8 +103,9 @@ class Umka:
         """Score a position from White's point of view."""
         if self.training_enabled:
             raise TrainingEnabledOnModel()
-        sample = board_tensor(board=board)
+        # The network scores the board for the side to move, so Black-to-move
+        # boards are flipped and their score negated back to White's view.
+        sample = board_tensor(side_to_move_board(board))
         with torch.no_grad():
-            evaluation = self.model(torch.FloatTensor(sample))
-        # The network is trained on the full score, material included.
-        return evaluation.item()
+            evaluation = self.model(torch.FloatTensor(sample)).item()
+        return evaluation if board.turn else -evaluation

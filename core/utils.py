@@ -30,6 +30,13 @@ def board_indices(board):
             for square, piece in board.piece_map().items()]
 
 
+def side_to_move_board(board):
+    """The board as seen by the side to move: unchanged when White is to
+    move, otherwise mirrored with the colors swapped, so the network always
+    sees "White to move". Scores for a flipped board are negated."""
+    return board if board.turn else board.mirror()
+
+
 def board_tensor(board):
     """The board as a list of ENCODING_SIZE floats (one-hot)."""
     res = [0.0] * ENCODING_SIZE
@@ -38,18 +45,25 @@ def board_tensor(board):
     return res
 
 
-def sample_game(game):
-    """White-to-move positions of a game, each given as board_indices()
-    (compact; expand with board_tensor() or a scatter)."""
+def sample_game(game, scores):
+    """Pair every position of a game with its score.
+
+    scores holds one centipawn score per ply, from White's point of view,
+    for the position AFTER that ply (scores[k] follows move k + 1); 'NA'
+    marks forced mates. Each position is returned from the side to move's
+    point of view (see side_to_move_board), as board_indices(), with its
+    score negated when the board was flipped and scaled by 1/1000.
+    """
     board = game.board()
-    samples = []
-    for move in game.mainline_moves():
-        if not board.turn:
-            board.push(move)
-            continue
-        samples.append(board_indices(board))
+    samples, labels = [], []
+    for move, score in zip(game.mainline_moves(), scores):
         board.push(move)
-    return samples
+        if score == "NA":
+            continue
+        cp = float(score) / 1000
+        samples.append(board_indices(side_to_move_board(board)))
+        labels.append(cp if board.turn else -cp)
+    return samples, labels
 
 
 def load_labels():
@@ -60,21 +74,14 @@ def load_labels():
     return game_labels
 
 
-def parse_labels(position_scores):
-    """Turn a space-separated list of centipawn scores (one per ply) into
-    White-to-move scores scaled by 1/1000. Stops at the first 'NA'."""
-    scores = position_scores.split(' NA')[0].split()
-    return [float(x) / 1000 for x in scores[::2]]
-
-
 def annotated_sample_generator():
     """
     Generates annotated training data from games.pgn. Each game has an
     event number that keys into labels.csv.
-    Yields (samples, labels) where samples are White-to-move positions, each
-    a list of one-hot indices from board_indices(), e.g. [3, 13, 26, ..],
-    and labels of the form:
-    [0.024, 0.018, ..]
+    Yields (samples, labels) per game: every position after a move, as
+    one-hot indices from board_indices() seen from the side to move,
+    e.g. [3, 13, 26, ..], and its score for the side to move in
+    centipawns / 1000, e.g. [0.024, -0.018, ..].
     Games without labels, or with unparsable labels, are skipped.
     """
     game_labels = load_labels()
@@ -87,7 +94,6 @@ def annotated_sample_generator():
             if event not in game_labels:
                 continue
             try:
-                labels = parse_labels(game_labels[event])
+                yield sample_game(game, game_labels[event].split())
             except ValueError:
                 continue
-            yield sample_game(game), labels
