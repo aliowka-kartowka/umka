@@ -42,8 +42,12 @@ def load_dataset(max_games, val_fraction, seed):
     # Convert each game to compact tensors straight away: millions of
     # positions kept as Python lists of floats would need ~10x the memory.
     games = []
-    for samples, labels in itertools.islice(annotated_sample_generator(),
-                                            max_games):
+    start = time.time()
+    log("loading games from data/pgn (about 2 minutes for all 50k)...")
+    for count, (samples, labels) in enumerate(
+            itertools.islice(annotated_sample_generator(), max_games), 1):
+        if count % 5000 == 0:
+            log("  %d games read (%.0fs)" % (count, time.time() - start))
         n = min(len(samples), len(labels))
         if n:
             games.append((torch.tensor(samples[:n], dtype=torch.float32),
