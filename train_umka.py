@@ -22,7 +22,7 @@ import torch
 
 from core.nn import UmkaNeuralNet, INPUT_SIZE, HIDDEN_SIZE, OUTPUT_SIZE, \
     LEARNING_RATE
-from core.utils import annotated_sample_generator
+from core.utils import annotated_sample_generator, LABELS_PATH
 from settings import MODELS_DIR
 
 MODEL_PATH = os.path.join(MODELS_DIR, "model.pth.tar")
@@ -43,11 +43,18 @@ def load_dataset(max_games, val_fraction, seed):
     # positions kept as Python lists of floats would need ~10x the memory.
     games = []
     start = time.time()
-    log("loading games from data/pgn (about 2 minutes for all 50k)...")
+    with open(LABELS_PATH) as f:
+        total = sum(1 for _ in f)  # one labelled game per line
+    if max_games:
+        total = min(total, max_games)
+    log("loading %d games from data/pgn..." % total)
     for count, (samples, labels) in enumerate(
             itertools.islice(annotated_sample_generator(), max_games), 1):
-        if count % 5000 == 0:
-            log("  %d games read (%.0fs)" % (count, time.time() - start))
+        if count % 2500 == 0 and count < total:
+            elapsed = time.time() - start
+            log("  %d/%d games (%d%%), %.0fs elapsed, ~%.0fs left"
+                % (count, total, 100 * count / total, elapsed,
+                   elapsed / count * (total - count)))
         n = min(len(samples), len(labels))
         if n:
             games.append((torch.tensor(samples[:n], dtype=torch.float32),
