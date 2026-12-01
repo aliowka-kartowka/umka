@@ -161,3 +161,7 @@ xboard.debug
 *.debug
 core/models/*_bk_*
 venv/
+
+# Colab upload bundle (rebuild with colab/make_bundle.sh)
+colab/umka_colab.zip
+train.log
