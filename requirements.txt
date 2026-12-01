@@ -1,4 +1,2 @@
 torch
-torchvision
-matplotlib
-python-chess==0.23.10
+chess>=1.0

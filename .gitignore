@@ -155,3 +155,9 @@ venv.bak/
 
 # mypy
 .mypy_cache/
+
+# Umka
+xboard.debug
+*.debug
+core/models/*_bk_*
+venv/

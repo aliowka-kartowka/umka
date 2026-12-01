@@ -1,23 +1,24 @@
-#!/home/alexeyv/workspace/umka/venv/bin/python
+#!/usr/bin/env python3
 
 import os
 import sys
 
 import chess
-from chess.uci import Engine
 
 from settings import MODELS_DIR, DEPTH
 from core.minimax import MiniMax
 from core.umka import Umka
 
 
-class UmkaEngine(Engine):
+class UmkaEngine:
 
     def __init__(self):
         self.board = None
         self.path = os.path.join(MODELS_DIR, "model.pth.tar")
 
     def move(self, m):
+        if m is None:  # game over, nothing to play
+            return
         self.board.push(m)
         print("move %s" % m)
 
@@ -40,16 +41,7 @@ class UmkaEngine(Engine):
 
         elif l == 'uci':
             print("id name Umka")
-            print("id author Martin C. Doege")
-            print("option name maxplies type spin default 1 min 0 max 1024")
-            print("option name qplies type spin default 7 min 0 max 1024")
-            print("option name pstab type spin default 0 min 0 max 1024")
-            print("option name matetest type check default true")
-            print("option name MoveError type spin default 0 min 0 max 1024")
-            print(
-                "option name BlunderError type spin default 0 min 0 max 1024")
-            print(
-                "option name BlunderPercent type spin default 0 min 0 max 1024")
+            print("id author Aliowka")
             print("uciok")
 
         elif l.startswith('go'):

@@ -1,102 +1,98 @@
 import datetime
 import os
 import shutil
-from random import randint
 
 import torch
 
 from core.nn import UmkaNeuralNet, INPUT_SIZE, HIDDEN_SIZE, OUTPUT_SIZE, \
-    LEARING_RATE, TrainingDisabledOnModel, TrainingEnablingOnModel
-from core.utils import board_tensor, show_board
+    LEARNING_RATE, TrainingDisabledOnModel, TrainingEnabledOnModel
+from core.utils import board_tensor
 
 
 class Umka:
     def __init__(self, path, training_enabled):
         """
-        :param training_enabled: if True set for trainging False - for playing.
+        :param path: path to the checkpoint file, e.g. core/models/model.pth.tar
+        :param training_enabled: True for training, False for playing.
+        The checkpoint is loaded immediately if it exists.
         """
         self.path = path
         self.training_enabled = training_enabled
         self.model = UmkaNeuralNet(INPUT_SIZE, HIDDEN_SIZE, OUTPUT_SIZE)
         self.optimizer = torch.optim.SGD(
             self.model.parameters(),
-            lr=LEARING_RATE,
+            lr=LEARNING_RATE,
             momentum=0.7,
             nesterov=True)
+        self.__load_model()
 
     def __enter__(self):
-        self.__load_model()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        self.__save_model()
+        if self.training_enabled:
+            self.save_model()
 
     def get_model(self):
         return self.model
 
     def __load_model(self):
-        """
-        :type path: string specifying path to the tar model file
-        for example "model/model.pth.tar"
-        :return: Umka model and optimizer
-        """
         if os.path.exists(self.path):
-            self.__backup_model()
-            print("=> loading checkpoint")
-            checkpoint = torch.load(self.path)
+            if self.training_enabled:
+                self.__backup_model()
+            print("=> loading checkpoint", self.path)
+            checkpoint = torch.load(self.path, map_location="cpu")
             self.model.load_state_dict(checkpoint['state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer'])
-            if self.training_enabled:
-                self.model.train()
-            else:
-                self.model.eval()
+        elif not self.training_enabled:
+            print("WARNING: no checkpoint at %s, playing with untrained "
+                  "weights" % self.path)
+
+        if self.training_enabled:
+            self.model.train()
+        else:
+            self.model.eval()
 
     def __backup_model(self):
         checkpoint_name = "%s_bk_%s" % (
-            self.path, datetime.datetime.now().strftime("%Y-%m-%d-%H:%M:%S"))
+            self.path, datetime.datetime.now().strftime("%Y-%m-%d-%H-%M-%S"))
         shutil.copy(self.path, checkpoint_name)
 
-    def __save_model(self):
+    def save_model(self):
         torch.save({
             'state_dict': self.model.state_dict(),
             'optimizer': self.optimizer.state_dict(),
         }, self.path)
-        print("saving cehckpoint:", self.path)
+        print("saving checkpoint:", self.path)
 
     def train(self, samples, labels):
         """
-        :param samples: tensor of shape [x, INPUT_SIZE]
-        :param labels: tensor of shape [INPUT_SIZE]
+        :param samples: tensor of shape [n, INPUT_SIZE]
+        :param labels: tensor of shape [m]; the shorter of the two is
+        truncated so positions and scores stay aligned.
         """
-        try:
-            if not self.training_enabled:
-                raise TrainingDisabledOnModel()
+        if not self.training_enabled:
+            raise TrainingDisabledOnModel()
 
-            # plt.hist((labels), bins=len(labels)); plt.show()
-            # input = torch.from_numpy(np.array(samples[:len(labels)]))
+        n = min(len(samples), len(labels))
+        if n == 0:
+            return
+        samples = torch.as_tensor(samples[:n], dtype=torch.float32)
+        expected = torch.as_tensor(labels[:n], dtype=torch.float32)
 
-            current = self.model(torch.FloatTensor(samples)).squeeze()
-            expected = torch.FloatTensor(labels)
-            loss = torch.nn.MSELoss()
-            delta = loss(current, expected)
-            self.optimizer.zero_grad()
-            delta.backward()
-            self.optimizer.step()
-            print("%.6s,\t%.6s\tLoss: %.6s" % (
-                current[0].item(), labels[0].item(), delta.item()))
-
-            if randint(0, 1000) == 999:
-                self.model.save_model("model/model.pth.tar")
-                print("----------")
-        except:
-            pass
+        current = self.model(samples).view(-1)
+        delta = torch.nn.functional.mse_loss(current, expected)
+        self.optimizer.zero_grad()
+        delta.backward()
+        self.optimizer.step()
+        print("%.6s,\t%.6s\tLoss: %.6s" % (
+            current[0].item(), expected[0].item(), delta.item()))
 
     def evaluate(self, board):
+        """Score a position from White's point of view."""
         if self.training_enabled:
-            raise TrainingEnablingOnModel()
-        show_board(board)
+            raise TrainingEnabledOnModel()
         sample = board_tensor(board=board)
-        input = torch.FloatTensor(sample)
-        evaluation = self.model(input)
-        score = sum(sample) / 10 + evaluation.item()
-        return score
+        with torch.no_grad():
+            evaluation = self.model(torch.FloatTensor(sample))
+        return sum(sample) / 10 + evaluation.item()
