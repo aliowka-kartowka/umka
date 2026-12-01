@@ -12,11 +12,11 @@ pieces_ascii = "KQRBNPkqrbnp"
 pieces_unicode = "♚♛♜♝♞♟♔♕♖♗♘♙"
 translation_rules = str.maketrans(pieces_ascii, pieces_unicode)
 
-pieaces = {
-    ".": 0,
-    "P": 1, "N": 3, "B": 3.5, "R": 5, "Q": 9, "K": 10,
-    "p": -1, "n": -3, "b": -3.5, "r": -5, "q": -9, "k": -10
-}
+# One-hot board encoding: 12 piece types x 64 squares. Input
+# square * 12 + PIECE_INDEX[symbol] is 1 when that piece stands on that
+# square (a1 = 0 ... h8 = 63), everything else is 0.
+PIECE_INDEX = {symbol: i for i, symbol in enumerate("PNBRQKpnbrqk")}
+ENCODING_SIZE = 64 * 12
 
 
 def show_board(board):
@@ -24,26 +24,30 @@ def show_board(board):
     print()
 
 
+def board_indices(board):
+    """Positions of the 1s in the one-hot encoding of the board."""
+    return [square * 12 + PIECE_INDEX[piece.symbol()]
+            for square, piece in board.piece_map().items()]
+
+
 def board_tensor(board):
-    res = []
-    for c in str(board):
-        if c == '\n':
-            continue
-        elif c == ' ':
-            continue
-        res.append(pieaces[c] / 10)
+    """The board as a list of ENCODING_SIZE floats (one-hot)."""
+    res = [0.0] * ENCODING_SIZE
+    for i in board_indices(board):
+        res[i] = 1.0
     return res
 
 
 def sample_game(game):
+    """White-to-move positions of a game, each given as board_indices()
+    (compact; expand with board_tensor() or a scatter)."""
     board = game.board()
     samples = []
     for move in game.mainline_moves():
         if not board.turn:
             board.push(move)
             continue
-        position = board_tensor(board=board)
-        samples.append(position)
+        samples.append(board_indices(board))
         board.push(move)
     return samples
 
@@ -67,13 +71,8 @@ def annotated_sample_generator():
     """
     Generates annotated training data from games.pgn. Each game has an
     event number that keys into labels.csv.
-    Yields (samples, labels) where samples are White-to-move positions like:
-    [[-0.5,-0.3,-0.35,-0.9,-1.0,-0.35,-0.3,-0.5,
-     -0.1,-0.1, -0.1,-0.1,-0.1, -0.1,-0.1,-0.1,
-        0,   0,   0,    0,   0,    0,   0,   0,
-     ...
-     0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,
-     0.5, 0.3, 0.35, 0.9, 1.0, 0.35, 0.3, 0.5],[..]..]
+    Yields (samples, labels) where samples are White-to-move positions, each
+    a list of one-hot indices from board_indices(), e.g. [3, 13, 26, ..],
     and labels of the form:
     [0.024, 0.018, ..]
     Games without labels, or with unparsable labels, are skipped.

@@ -36,11 +36,24 @@ def log(*args):
     print(*args, flush=True)
 
 
+def one_hot(positions):
+    """Turn lists of one-hot indices (one list per position) into a
+    [positions, INPUT_SIZE] uint8 tensor. uint8 keeps ~2M positions at
+    1.5 GB; batches are converted to float on the training device."""
+    x = torch.zeros(len(positions), INPUT_SIZE, dtype=torch.uint8)
+    rows = torch.repeat_interleave(
+        torch.arange(len(positions)),
+        torch.tensor([len(p) for p in positions]))
+    cols = torch.tensor([i for p in positions for i in p])
+    x[rows, cols] = 1
+    return x
+
+
 def load_dataset(max_games, val_fraction, seed):
     """Parse the games once and split them by game, so positions from one
     game never land in both sets."""
     # Convert each game to compact tensors straight away: millions of
-    # positions kept as Python lists of floats would need ~10x the memory.
+    # positions kept as Python lists would need many times the memory.
     games = []
     start = time.time()
     with open(LABELS_PATH) as f:
@@ -57,7 +70,7 @@ def load_dataset(max_games, val_fraction, seed):
                    elapsed / count * (total - count)))
         n = min(len(samples), len(labels))
         if n:
-            games.append((torch.tensor(samples[:n], dtype=torch.float32),
+            games.append((one_hot(samples[:n]),
                           torch.tensor(labels[:n], dtype=torch.float32)))
     random.Random(seed).shuffle(games)
     n_val = max(1, int(len(games) * val_fraction))
@@ -75,7 +88,7 @@ def evaluate_loss(model, x, y, device, batch_size=4096):
     total = 0.0
     with torch.no_grad():
         for i in range(0, len(x), batch_size):
-            xb = x[i:i + batch_size].to(device)
+            xb = x[i:i + batch_size].to(device).float()
             yb = y[i:i + batch_size].to(device)
             out = model(xb).view(-1)
             total += torch.nn.functional.mse_loss(
@@ -101,6 +114,8 @@ def main():
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--weight-decay", type=float, default=0.01,
+                        help="AdamW weight decay, against overfitting")
     parser.add_argument("--val-fraction", type=float, default=0.05)
     parser.add_argument("--max-games", type=int, default=None)
     parser.add_argument("--resume", action="store_true",
@@ -140,7 +155,8 @@ def main():
         log("backed up previous model to", backup)
 
     model.to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr,
+                                  weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=args.epochs)
     loss_fn = torch.nn.MSELoss()
@@ -156,7 +172,7 @@ def main():
         running = 0.0
         for i in range(0, len(order), args.batch_size):
             idx = order[i:i + args.batch_size]
-            xb = x_train[idx].to(device)
+            xb = x_train[idx].to(device).float()
             yb = y_train[idx].to(device)
             loss = loss_fn(model(xb).view(-1), yb)
             optimizer.zero_grad()

@@ -1,6 +1,8 @@
 import torch.nn as nn
 
-INPUT_SIZE = 64
+from core.utils import ENCODING_SIZE
+
+INPUT_SIZE = ENCODING_SIZE  # one-hot: 12 piece types x 64 squares
 HIDDEN_SIZE = 2048
 OUTPUT_SIZE = 1
 LEARNING_RATE = 0.001

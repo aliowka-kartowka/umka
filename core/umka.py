@@ -44,6 +44,12 @@ class Umka:
             # stderr, so engine.py's protocol output on stdout stays clean
             print("=> loading checkpoint", self.path, file=sys.stderr)
             checkpoint = torch.load(self.path, map_location="cpu")
+            inputs = checkpoint['state_dict']['layer1.weight'].shape[1]
+            if inputs != INPUT_SIZE:
+                raise RuntimeError(
+                    "%s was trained with %d inputs per board, but the "
+                    "current encoding has %d. Retrain it with "
+                    "train_umka.py." % (self.path, inputs, INPUT_SIZE))
             self.model.load_state_dict(checkpoint['state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer'])
         elif not self.training_enabled:
@@ -97,4 +103,5 @@ class Umka:
         sample = board_tensor(board=board)
         with torch.no_grad():
             evaluation = self.model(torch.FloatTensor(sample))
-        return sum(sample) / 10 + evaluation.item()
+        # The network is trained on the full score, material included.
+        return evaluation.item()
